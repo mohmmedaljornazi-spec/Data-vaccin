@@ -1,4 +1,4 @@
-const CACHE = 'tatveem-github-v1';
+const CACHE = 'tatveem-github-v2-years';
 const ASSETS = ['./', './index.html', './upload.html', './viewer.html', './desktop.html', './manifest.json'];
 
 self.addEventListener('install', e => {
@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
 // ===== PUSH NOTIFICATIONS =====
 self.addEventListener('push', e => {
   const data = e.data ? e.data.json() : {};
-  const title = data.title || '💉 لوحة التطعيم 2026';
+  const title = data.title || '💉 لوحة التطعيم';
   const options = {
     body: data.body || 'تم رفع بيانات جديدة',
     icon: './icons/icon-192.png',

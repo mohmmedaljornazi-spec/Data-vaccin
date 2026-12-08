@@ -64,6 +64,11 @@ html,body{height:100%;font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:
 .export-opt:hover{background:var(--surf)}
 .export-opt .oi{font-size:16px;width:20px;text-align:center}
 .export-opt .od{font-size:11px;color:var(--tx3);margin-top:1px}
+.year-sw{display:flex;align-items:center;gap:6px;background:var(--surf);border:1px solid var(--bd2);border-radius:20px;padding:3px 4px 3px 10px}
+.year-sw-lbl{font-size:12px;color:var(--tx2)}
+.y-btn{padding:4px 14px;border-radius:16px;font-size:12px;font-weight:700;cursor:pointer;border:none;background:transparent;color:var(--tx2)}
+.y-btn.active{background:var(--navy);color:#fff}
+@media(prefers-color-scheme:dark){.y-btn.active{background:#f59e0b;color:#0f172a}}
 .month-bar{background:var(--card);border-bottom:1px solid var(--bd);padding:8px 20px;display:flex;align-items:center;gap:8px;flex-shrink:0;overflow-x:auto;scrollbar-width:none}
 .month-bar::-webkit-scrollbar{display:none}
 .m-arr{background:none;border:1px solid var(--bd2);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:14px;color:var(--tx2);flex-shrink:0}
@@ -157,7 +162,7 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
   <aside class="sidebar">
     <div class="sb-logo">
       <div class="sb-logo-icon">💉</div>
-      <div><div class="sb-logo-title">التطعيم 2026</div><div class="sb-logo-sub">لوحة المتابعة الوطنية</div></div>
+      <div><div class="sb-logo-title">التطعيم <span class="yr-lbl">2026</span></div><div class="sb-logo-sub">لوحة المتابعة الوطنية</div></div>
     </div>
     <nav class="sb-nav">
       <div class="sb-sec">الأقسام</div>
@@ -171,7 +176,7 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
     </nav>
     <div class="sb-bottom">
       <div class="live-pill" id="livePill" style="display:none"><span class="dot"></span> متصل · مباشر</div>
-      <div class="sb-ver">البرنامج الوطني للتطعيم 2026</div>
+      <div class="sb-ver">البرنامج الوطني للتطعيم <span class="yr-lbl">2026</span></div>
     </div>
   </aside>
   <div class="main">
@@ -181,6 +186,7 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
         <span class="sync-txt" id="syncTxt">جاري الاتصال...</span>
       </div>
       <div class="topbar-r">
+        <div class="year-sw"><span class="year-sw-lbl">📅 السنة</span><div id="yBtns" style="display:flex;gap:2px"></div></div>
         <span class="badge-live" id="liveBadge" style="display:none"><span class="dot"></span> مباشر</span>
         <div class="export-wrap" id="expWrap">
           <button class="export-btn" id="expBtn" onclick="toggleExp()" style="display:none">⬇ تصدير Excel</button>
@@ -214,7 +220,7 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
         <div id="dWait" class="waiting">
           <div class="waiting-icon">📡</div>
           <div class="waiting-title">في انتظار البيانات</div>
-          <div class="waiting-sub">سيظهر التحديث تلقائياً بمجرد رفع الموظف لملف جديد</div>
+          <div class="waiting-sub" id="waitSub">سيظهر التحديث تلقائياً بمجرد رفع الموظف لملف جديد</div>
         </div>
         <div id="dContent" style="display:none">
           <div class="kpi-grid">
@@ -318,7 +324,7 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
 <div id="installBar">
   <span class="ib-icon">💉</span>
   <div class="ib-text">
-    <div class="ib-title">ثبّت لوحة التطعيم 2026 على جهازك</div>
+    <div class="ib-title">ثبّت لوحة التطعيم على جهازك</div>
     <div class="ib-sub">تعمل بدون متصفح · تفتح بضغطة واحدة</div>
   </div>
   <button class="ib-btn" onclick="installApp()">⬇ تثبيت</button>
@@ -326,6 +332,27 @@ table.hm .rl{padding:5px 10px;text-align:right;white-space:nowrap}
 </div>
 
 <script>
+
+// ═══════════ اختيار السنة ═══════════
+// لإضافة سنة جديدة لاحقاً: أضفها إلى هذه القائمة فقط
+const YEARS=[2026,2027];
+// 2026 تبقى في المسار القديم حتى لا تضيع البيانات المرفوعة سابقاً
+function yearPath(y){return Number(y)===2026?'tatveem/latest':'tatveem/years/'+y+'/latest';}
+function defaultYear(){
+  try{const s=Number(localStorage.getItem('tatveem_year'));if(YEARS.includes(s))return s;}catch(e){}
+  const cy=new Date().getFullYear();
+  if(YEARS.includes(cy))return cy;
+  return cy>YEARS[YEARS.length-1]?YEARS[YEARS.length-1]:YEARS[0];
+}
+function detectWorkbookYear(wb,fileName){
+  const spots=[['Dashboard','A1'],['المتابعة','A1'],['البيانات','A1']];
+  for(const [sh,addr] of spots){
+    const ws=wb.Sheets[sh],c=ws&&ws[addr];
+    if(c&&c.v!=null){const m=String(c.v).match(/20\d\d/);if(m)return Number(m[0]);}
+  }
+  const m=String(fileName||'').match(/20\d\d/);
+  return m?Number(m[0]):null;
+}
 const MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 
 function normalizeLatestData(val){
@@ -414,23 +441,62 @@ db.ref('.info/connected').on('value',snap=>{
   }
 });
 
-db.ref('tatveem/latest').on('value',snap=>{
-  const val=snap.val();if(!val)return;
+
+let curYear=defaultYear(), yearRef=null;
+function buildYearNav(){
+  const el=document.getElementById('yBtns');
+  if(el) el.innerHTML=YEARS.map(y=>`<button class="y-btn${y===curYear?' active':''}" onclick="setYear(${y})">${y}</button>`).join('');
+  document.querySelectorAll('.yr-lbl').forEach(e=>e.textContent=curYear);
+  document.title=document.title.replace(/20\d\d/,curYear);
+}
+function setYear(y){
+  y=Number(y);
+  if(!YEARS.includes(y))return;
+  if(y===curYear&&yearRef)return;
+  curYear=y;
+  try{localStorage.setItem('tatveem_year',String(y));}catch(e){}
+  buildYearNav();
+  subscribeYear();
+}
+function subscribeYear(){
+  if(yearRef)yearRef.off();
+  D=null;rawFileBase64=null;
+  resetYearView();
+  yearRef=db.ref(yearPath(curYear));
+  yearRef.on('value',onLatest);
+}
+
+let firstLoad=true;
+function resetYearView(){
+  document.getElementById('expBtn').style.display='none';
+  document.getElementById('monthBar').style.display='none';
+  document.getElementById('dWait').style.display='block';
+  document.getElementById('dContent').style.display='none';
+  document.getElementById('waitSub').innerHTML='لا توجد بيانات لسنة <b>'+curYear+'</b> بعد — ستظهر تلقائياً عند رفع ملف '+curYear;
+  document.getElementById('syncTxt').textContent='سنة '+curYear+' · لا توجد بيانات';
+  ['missList','trackHead','trackBody','hmWrap','dataHead','dataBody'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  firstLoad=true;
+}
+function onLatest(snap){
+  const val=snap.val();if(!val){resetYearView();return;}
   try{
     D=normalizeLatestData(val);
     activeMonth=D.activeMonth;
     rawFileBase64=val.fileBase64||null;
-    rawFileName=val.fileName||'لوحة_المتابعة_2026.xlsx';
-    document.getElementById('syncTxt').textContent='آخر رفع: '+val.uploadTime+(val.uploadedBy?' · '+val.uploadedBy:'');
+    rawFileName=val.fileName||`لوحة_المتابعة_${curYear}.xlsx`;
+    document.getElementById('syncTxt').textContent='سنة '+curYear+' · آخر رفع: '+val.uploadTime+(val.uploadedBy?' · '+val.uploadedBy:'');
     document.getElementById('expBtn').style.display='flex';
     document.getElementById('monthBar').style.display='flex';
     buildMonthNav();
     renderAll();
     document.getElementById('dWait').style.display='none';
     document.getElementById('dContent').style.display='block';
-    toast('✅ تم استلام بيانات جديدة');
+    if(!firstLoad)toast('✅ تم استلام بيانات جديدة — '+curYear);
+    firstLoad=false;
   }catch(e){console.error(e);}
-});
+}
+buildYearNav();
+subscribeYear();
 
 const titles={dash:'لوحة التحكم',missing:'غير المستلمة',tracking:'المتابعة الكاملة',heatmap:'الخريطة الحرارية',data:'البيانات السنوية',upload:'رفع ملف'};
 function nav(id,el){
@@ -615,14 +681,14 @@ function exportCustom(type){
   if(type==='month'){
     const s=D.monthStats[activeMonth];
     const ms=D.monthSyncStats?.find(r=>r.month===s.month);
-    const data=[['لوحة متابعة التطعيم 2026'],['شهر: '+s.month],[''],['البلدية','الحالة'],
+    const data=[[`لوحة متابعة التطعيم ${curYear}`],['شهر: '+s.month],[''],['البلدية','الحالة'],
       ...D.municipalities.map(m=>[m,s.missList.includes(m)?'لم تستلم':'✓ تم الاستلام']),
       [''],['نسبة التكامل',(s.rate*100).toFixed(1)+'%'],
       ['نسبة التزامن',ms?((ms.syncRate||0)*100).toFixed(1)+'%':'—']
     ];
     const ws=XLSX.utils.aoa_to_sheet(data);
     XLSX.utils.book_append_sheet(wb,ws,'الشهر الحالي - '+s.month);
-    XLSX.writeFile(wb,`متابعة_${s.month}_2026.xlsx`);
+    XLSX.writeFile(wb,`متابعة_${s.month}_${curYear}.xlsx`);
   }
   if(type==='missing'){
     const data=[['شهر','عدد غير المستلمة','نسبة التكامل','التزامن','قائمة البلديات']];
@@ -634,15 +700,15 @@ function exportCustom(type){
     });
     const ws=XLSX.utils.aoa_to_sheet(data);
     XLSX.utils.book_append_sheet(wb,ws,'غير المستلمة');
-    XLSX.writeFile(wb,'غير_المستلمة_2026.xlsx');
+    XLSX.writeFile(wb,`غير_المستلمة_${curYear}.xlsx`);
   }
   if(type==='heatmap'){
     const ws=XLSX.utils.aoa_to_sheet([['البلدية',...MONTHS,'المجموع'],...D.hmRows.map(r=>[r.name,...r.months,r.total])]);
     XLSX.utils.book_append_sheet(wb,ws,'الخريطة الحرارية');
-    XLSX.writeFile(wb,'الخريطة_الحرارية_2026.xlsx');
+    XLSX.writeFile(wb,`الخريطة_الحرارية_${curYear}.xlsx`);
   }
   if(type==='full'){
-    const sum=[['ملخص لوحة متابعة التطعيم 2026'],[''],
+    const sum=[[`ملخص لوحة متابعة التطعيم ${curYear}`],[''],
       ['الشهر','الإجمالي','المستلمة','غير المستلمة','نسبة التكامل','المتزامنون','التزامن'],
       ...D.monthStats.filter(s=>s.total>0).map((s,i)=>{
         const ms=D.monthSyncStats?.[i];
@@ -653,7 +719,7 @@ function exportCustom(type){
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([D.trackHeaders,...D.trackRows]),'المتابعة');
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['البلدية',...MONTHS,'المجموع'],...D.hmRows.map(r=>[r.name,...r.months,r.total])]),'الخريطة الحرارية');
     XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([D.dataHeaders,...D.dataRows]),'البيانات');
-    XLSX.writeFile(wb,'تقرير_التطعيم_2026.xlsx');
+    XLSX.writeFile(wb,`تقرير_التطعيم_${curYear}.xlsx`);
   }
   toast('✅ تم تصدير الملف');
 }
@@ -675,11 +741,15 @@ function procFile2(file){
       document.getElementById('upBar2').style.width='40%';
       const wb=XLSX.read(new Uint8Array(buf),{type:'array'});
       const D2=parseWbLocal(wb);
+      const det=detectWorkbookYear(wb,file.name);
+      if(det&&!YEARS.includes(det)){toast('❌ الملف يخص سنة '+det+' وهي غير مضافة في التطبيق','err');document.getElementById('upProg2').style.display='none';return;}
+      const upY=det||curYear;
       const base64=arrayToBase64Local(buf);
       document.getElementById('upBar2').style.width='70%';
-      document.getElementById('upLbl2').textContent='جاري الإرسال...';
+      document.getElementById('upLbl2').textContent='جاري الإرسال إلى سنة '+upY+'...';
       const t=nowT();
-      db.ref('tatveem/latest').set({
+      db.ref(yearPath(upY)).set({
+        year:upY,
         data:JSON.stringify(D2),
         fileBase64:base64,
         fileName:file.name,
@@ -696,15 +766,16 @@ function procFile2(file){
       }).then(()=>{
         db.ref('tatveem/notification').set({
           title:'💉 تحديث جديد — لوحة التطعيم',
-          body:'رُفع ملف: '+file.name+' · '+t,
-          time:t,ts:Date.now(),source:'desktop'
+          body:'سنة '+upY+' · رُفع ملف: '+file.name+' · '+t,
+          time:t,ts:Date.now(),source:'desktop',year:upY
         }).catch(()=>{});
         document.getElementById('upBar2').style.width='100%';
         document.getElementById('upLbl2').textContent='✅ تم!';
         setTimeout(()=>{document.getElementById('upProg2').style.display='none';},1200);
-        toast('✅ تم رفع الملف بنجاح');
+        toast('✅ تم رفع ملف سنة '+upY+' بنجاح');
+        if(upY!==curYear)setYear(upY);
         nav('dash',document.querySelector('.sb-item'));
-      });
+      }).catch(err=>{toast('❌ '+err.message,'err');document.getElementById('upProg2').style.display='none';});
     }catch(err){toast('❌ '+err.message,'err');}
   };
   reader.readAsArrayBuffer(file);

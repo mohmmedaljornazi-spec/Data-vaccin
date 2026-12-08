@@ -1,4 +1,4 @@
-<!-- upload.html v4.0 MAY-DASHBOARD-FIX - sync fix 2026-06-09 -->
+<!-- upload.html v5.0 YEARS - multi-year (2026/2027) 2026-12-08 -->
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -61,6 +61,12 @@ html,body{min-height:100vh;font-family:'Segoe UI',Tahoma,Arial,sans-serif;backgr
 .hist-dot{width:8px;height:8px;border-radius:50%;background:var(--g);flex-shrink:0}
 .hist-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-time{color:var(--tx3);font-size:11px}
+.year-pick{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.year-pick-lbl{font-size:12px;font-weight:600;color:var(--navy);margin-bottom:8px}
+.year-pick-row{display:flex;gap:8px}
+.y-btn{flex:1;padding:10px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;border:1.5px solid var(--gbd);background:var(--surf);color:var(--tx2)}
+.y-btn.active{background:var(--g);border-color:var(--g);color:#fff}
+.year-pick-note{font-size:11px;color:var(--tx3);margin-top:8px;line-height:1.6}
 .footer{text-align:center;padding:16px 0;font-size:11px;color:var(--tx3)}
 .new-btn{background:var(--surf);border:1px solid var(--bd);border-radius:10px;padding:10px;font-size:13px;cursor:pointer;color:var(--tx2);width:100%;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:7px}
 </style>
@@ -70,11 +76,16 @@ html,body{min-height:100vh;font-family:'Segoe UI',Tahoma,Arial,sans-serif;backgr
   <div class="header">
     <div class="header-icon">💉</div>
     <div class="header-title">رفع ملف المتابعة</div>
-    <div class="header-sub">البرنامج الوطني للتطعيم 2026</div>
+    <div class="header-sub">البرنامج الوطني للتطعيم <span class="yr-lbl">2026</span></div>
   </div>
   <div class="status-bar wait" id="statusBar">
     <span id="statusDot">⏳</span>
     <span id="statusTxt">جاري الاتصال...</span>
+  </div>
+  <div class="year-pick" id="yearPick">
+    <div class="year-pick-lbl">📅 سنة الملف</div>
+    <div class="year-pick-row" id="yBtns"></div>
+    <div class="year-pick-note">يتم التعرّف على السنة تلقائياً من عنوان الملف، وإن لم تُكتشف تُستخدم السنة المختارة هنا.</div>
   </div>
   <div class="drop-zone" id="dz" onclick="document.getElementById('fi').click()" ondragover="dov(event)" ondragleave="dol(event)" ondrop="dop(event)">
     <div class="dz-icon">📂</div>
@@ -98,13 +109,42 @@ html,body{min-height:100vh;font-family:'Segoe UI',Tahoma,Arial,sans-serif;backgr
     <div class="history-title">📋 آخر الملفات المرفوعة</div>
     <div id="histList"></div>
   </div>
-  <div class="footer">لوحة متابعة التطعيم 2026 · رفع الملفات</div>
+  <div class="footer">لوحة متابعة التطعيم <span class="yr-lbl">2026</span> · رفع الملفات</div>
 </div>
 
 <script>
+
+// ═══════════ اختيار السنة ═══════════
+// لإضافة سنة جديدة لاحقاً: أضفها إلى هذه القائمة فقط
+const YEARS=[2026,2027];
+// 2026 تبقى في المسار القديم حتى لا تضيع البيانات المرفوعة سابقاً
+function yearPath(y){return Number(y)===2026?'tatveem/latest':'tatveem/years/'+y+'/latest';}
+function defaultYear(){
+  try{const s=Number(localStorage.getItem('tatveem_year'));if(YEARS.includes(s))return s;}catch(e){}
+  const cy=new Date().getFullYear();
+  if(YEARS.includes(cy))return cy;
+  return cy>YEARS[YEARS.length-1]?YEARS[YEARS.length-1]:YEARS[0];
+}
+function detectWorkbookYear(wb,fileName){
+  const spots=[['Dashboard','A1'],['المتابعة','A1'],['البيانات','A1']];
+  for(const [sh,addr] of spots){
+    const ws=wb.Sheets[sh],c=ws&&ws[addr];
+    if(c&&c.v!=null){const m=String(c.v).match(/20\d\d/);if(m)return Number(m[0]);}
+  }
+  const m=String(fileName||'').match(/20\d\d/);
+  return m?Number(m[0]):null;
+}
+let upYear=defaultYear();
+function buildYearNav(){
+  document.getElementById('yBtns').innerHTML=YEARS.map(y=>`<button class="y-btn${y===upYear?' active':''}" onclick="setUpYear(${y})">${y}</button>`).join('');
+  document.querySelectorAll('.yr-lbl').forEach(e=>e.textContent=upYear);
+}
+function setUpYear(y){upYear=Number(y);try{localStorage.setItem('tatveem_year',String(y));}catch(e){}buildYearNav();}
+
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو',
                 'يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 let fbDb = null, uploadHistory = [];
+buildYearNav();
 
 (function(){
   try{
@@ -216,11 +256,16 @@ function procFile(file){
       setP(30, 'جاري تحليل البيانات...');
       const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:true});
       const D  = normalizeWorkbookData(parseWb(wb));
+      const det = detectWorkbookYear(wb, file.name);
+      if(det && !YEARS.includes(det)) throw new Error('الملف يخص سنة '+det+' وهي غير مضافة في التطبيق');
+      const y = det || upYear;
+      if(y !== upYear) setUpYear(y);
       const fileBase64 = arrayToBase64(e.target.result);
-      setP(60, 'جاري الإرسال للمدير...');
+      setP(60, 'جاري الإرسال للمدير — سنة '+y+'...');
       const t = nowT();
       if(fbDb){
-        fbDb.ref('tatveem/latest').set({
+        fbDb.ref(yearPath(y)).set({
+          year:             y,
           data:             JSON.stringify(D),
           uploadTime:       t,
           activeMonth:      getActiveMonthIndex(D),
@@ -238,14 +283,14 @@ function procFile(file){
           setP(100, '✅ تم الإرسال بنجاح!');
           fbDb.ref('tatveem/notification').set({
             title:'💉 تحديث جديد — لوحة التطعيم',
-            body:'رُفع ملف: '+file.name+' · '+t,
-            time:t, ts:Date.now(), source:'upload'
+            body:'سنة '+y+' · رُفع ملف: '+file.name+' · '+t,
+            time:t, ts:Date.now(), source:'upload', year:y
           });
-          const h = {name:file.name, time:t, mun:D.municipalities.length};
+          const h = {name:file.name, time:t, mun:D.municipalities.length, year:y};
           uploadHistory.unshift(h);
           if(uploadHistory.length > 5) uploadHistory.pop();
           fbDb.ref('tatveem/history').set(uploadHistory);
-          setTimeout(() => { document.getElementById('progCard').style.display='none'; showSuccess(file.name,t,D); }, 800);
+          setTimeout(() => { document.getElementById('progCard').style.display='none'; showSuccess(file.name,t,D,y); }, 800);
         }).catch(err => { setP(0,'❌ خطأ: '+err.message); setTimeout(resetUpload,3000); });
       } else { setP(0,'❌ غير متصل'); setTimeout(resetUpload,2000); }
     } catch(err){ setP(0,'❌ خطأ: '+err.message); setTimeout(resetUpload,2000); }
@@ -258,7 +303,7 @@ function setP(pct,lbl){
   document.getElementById('progTitle').textContent = lbl;
 }
 
-function showSuccess(name,time,D){
+function showSuccess(name,time,D,y){
   D = normalizeWorkbookData(D);
   const selIdx  = getActiveMonthIndex(D);
   const selSync = D.monthSyncStats[selIdx] || {syncRate:0,syncCount:0};
@@ -266,6 +311,7 @@ function showSuccess(name,time,D){
   const annPct  = D.syncRateAnnual != null ? (Number(D.syncRateAnnual || 0)*100).toFixed(1)+'%' : '—';
 
   document.getElementById('successDetails').innerHTML = `
+    <div class="success-row"><span class="success-lbl">السنة</span><span class="success-val">${y||'—'}</span></div>
     <div class="success-row"><span class="success-lbl">اسم الملف</span><span class="success-val">${name}</span></div>
     <div class="success-row"><span class="success-lbl">وقت الرفع</span><span class="success-val">${time}</span></div>
     <div class="success-row"><span class="success-lbl">عدد البلديات</span><span class="success-val">${D.municipalities.length} بلدية</span></div>
@@ -293,7 +339,7 @@ function loadHistory(){
     uploadHistory = h;
     document.getElementById('histCard').style.display = 'block';
     document.getElementById('histList').innerHTML = h.map(i =>
-      `<div class="hist-item"><div class="hist-dot"></div><div class="hist-name">${i.name}</div><div class="hist-time">${i.time}</div></div>`
+      `<div class="hist-item"><div class="hist-dot"></div><div class="hist-name">${i.year?'['+i.year+'] ':''}${i.name}</div><div class="hist-time">${i.time}</div></div>`
     ).join('');
   });
 }

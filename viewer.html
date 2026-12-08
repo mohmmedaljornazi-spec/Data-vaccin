@@ -28,6 +28,10 @@ html,body{height:100%;font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:
 .dot{width:5px;height:5px;border-radius:50%;background:#4ade80;animation:blink 1.5s infinite;display:inline-block}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
 /* MONTH NAV */
+.year-nav{background:var(--navy);padding:0 12px 8px;display:flex;align-items:center;gap:6px;flex-shrink:0}
+.year-nav-lbl{font-size:11px;color:rgba(255,255,255,.5)}
+.y-btn{padding:4px 14px;border-radius:12px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid rgba(255,255,255,.2);background:transparent;color:rgba(255,255,255,.6)}
+.y-btn.active{background:#f59e0b;border-color:#f59e0b;color:#0f172a}
 .month-nav{background:var(--navy2);padding:8px 10px;display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;flex-shrink:0}
 .month-nav::-webkit-scrollbar{display:none}
 .m-arr{background:rgba(255,255,255,.1);border:none;color:rgba(255,255,255,.6);border-radius:6px;padding:5px 8px;font-size:13px;cursor:pointer;flex-shrink:0}
@@ -111,13 +115,16 @@ table.hm .rl{padding:3px 8px;text-align:right;font-size:10px;white-space:nowrap}
   <!-- TOP BAR -->
   <div class="topbar">
     <div class="topbar-l">
-      <div class="app-title">💉 متابعة التطعيم 2026</div>
+      <div class="app-title">💉 متابعة التطعيم <span class="yr-lbl">2026</span></div>
       <div class="app-sub" id="lastUpd">جاري الاتصال...</div>
     </div>
     <div class="live-badge" id="liveBadge" style="display:none">
       <span class="dot"></span> مباشر
     </div>
   </div>
+
+  <!-- YEAR NAV -->
+  <div class="year-nav"><span class="year-nav-lbl">📅 السنة:</span><div id="yBtns" style="display:flex;gap:6px"></div></div>
 
   <!-- MONTH NAV -->
   <div class="month-nav" id="monthNav" style="display:none">
@@ -143,7 +150,7 @@ table.hm .rl{padding:3px 8px;text-align:right;font-size:10px;white-space:nowrap}
       <div id="dashWaiting" class="waiting">
         <div class="waiting-icon">📡</div>
         <div class="waiting-title">في انتظار البيانات</div>
-        <div class="waiting-sub">انتظر حتى يرفع أحد الموظفين الملف<br>سيظهر هنا تلقائياً بدون أي فعل منك</div>
+        <div class="waiting-sub" id="waitSub">انتظر حتى يرفع أحد الموظفين الملف<br>سيظهر هنا تلقائياً بدون أي فعل منك</div>
       </div>
       <div id="dashContent" style="display:none">
         <div class="kpi-grid">
@@ -211,8 +218,29 @@ table.hm .rl{padding:3px 8px;text-align:right;font-size:10px;white-space:nowrap}
 </div>
 
 <script>
+
+// ═══════════ اختيار السنة ═══════════
+// لإضافة سنة جديدة لاحقاً: أضفها إلى هذه القائمة فقط
+const YEARS=[2026,2027];
+// 2026 تبقى في المسار القديم حتى لا تضيع البيانات المرفوعة سابقاً
+function yearPath(y){return Number(y)===2026?'tatveem/latest':'tatveem/years/'+y+'/latest';}
+function defaultYear(){
+  try{const s=Number(localStorage.getItem('tatveem_year'));if(YEARS.includes(s))return s;}catch(e){}
+  const cy=new Date().getFullYear();
+  if(YEARS.includes(cy))return cy;
+  return cy>YEARS[YEARS.length-1]?YEARS[YEARS.length-1]:YEARS[0];
+}
+function detectWorkbookYear(wb,fileName){
+  const spots=[['Dashboard','A1'],['المتابعة','A1'],['البيانات','A1']];
+  for(const [sh,addr] of spots){
+    const ws=wb.Sheets[sh],c=ws&&ws[addr];
+    if(c&&c.v!=null){const m=String(c.v).match(/20\d\d/);if(m)return Number(m[0]);}
+  }
+  const m=String(fileName||'').match(/20\d\d/);
+  return m?Number(m[0]):null;
+}
 const MONTHS=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-let D=null, activeMonth=0, activeTab='dash';
+let D=null, activeMonth=0, activeTab='dash', rawFileBase64=null;
 
 // FIREBASE
 firebase.initializeApp({
@@ -224,14 +252,49 @@ firebase.initializeApp({
 const db=firebase.database();
 
 // LISTEN FOR DATA - updates automatically when employee uploads
-db.ref('tatveem/latest').on('value',snap=>{
+
+let curYear=defaultYear(), yearRef=null;
+function buildYearNav(){
+  const el=document.getElementById('yBtns');
+  if(el) el.innerHTML=YEARS.map(y=>`<button class="y-btn${y===curYear?' active':''}" onclick="setYear(${y})">${y}</button>`).join('');
+  document.querySelectorAll('.yr-lbl').forEach(e=>e.textContent=curYear);
+  document.title=document.title.replace(/20\d\d/,curYear);
+}
+function setYear(y){
+  y=Number(y);
+  if(!YEARS.includes(y))return;
+  if(y===curYear&&yearRef)return;
+  curYear=y;
+  try{localStorage.setItem('tatveem_year',String(y));}catch(e){}
+  buildYearNav();
+  subscribeYear();
+}
+function subscribeYear(){
+  if(yearRef)yearRef.off();
+  D=null;rawFileBase64=null;
+  resetYearView();
+  yearRef=db.ref(yearPath(curYear));
+  yearRef.on('value',onLatest);
+}
+
+function resetYearView(){
+  document.getElementById('liveBadge').style.display='none';
+  document.getElementById('monthNav').style.display='none';
+  document.getElementById('dashWaiting').style.display='block';
+  document.getElementById('dashContent').style.display='none';
+  document.getElementById('waitSub').innerHTML='لا توجد بيانات لسنة <b>'+curYear+'</b> بعد<br>ستظهر تلقائياً عند رفع ملف '+curYear;
+  ['missList','trackHead','trackBody','hmWrap','dataHead','dataBody'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['mMiss','mRecv','dMq','dDh','dNr','dAvg'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent='—';});
+  document.getElementById('lastUpd').textContent='سنة '+curYear+' · لا توجد بيانات';
+}
+function onLatest(snap){
   const val=snap.val();
-  if(!val) return;
+  if(!val){resetYearView();return;}
   try{
     D=JSON.parse(val.data);
     activeMonth=val.activeMonth||0;
     document.getElementById('liveBadge').style.display='flex';
-    document.getElementById('lastUpd').textContent='آخر رفع: '+val.uploadTime;
+    document.getElementById('lastUpd').textContent='سنة '+curYear+' · آخر رفع: '+val.uploadTime;
     document.getElementById('lastUpdateTxt').textContent='رُفع بواسطة: '+( val.uploadedBy||'موظف')+' · '+val.uploadTime;
     document.getElementById('monthNav').style.display='flex';
     buildMonthNav();
@@ -240,7 +303,9 @@ db.ref('tatveem/latest').on('value',snap=>{
     document.getElementById('dashWaiting').style.display='none';
     document.getElementById('dashContent').style.display='block';
   }catch(e){}
-});
+}
+buildYearNav();
+subscribeYear();
 
 db.ref('.info/connected').on('value',snap=>{
   if(!snap.val()) document.getElementById('lastUpd').textContent='انقطع الاتصال...';
